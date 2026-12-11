@@ -51,7 +51,8 @@ Linux has no build or package yet. The proposed flow is to download the package 
 
 ### macOS menu bar
 
-<img src="Resources/README-Menu-macOS.png" width="560" alt="macOS menu bar guide highlighting the keyboard icon and showing the Start Shuffle, Presets in Rotation, and Shuffle Every menu items">
+<img width="290" height="352" alt="image" src="https://github.com/user-attachments/assets/2c835c3e-1e44-4249-ab2e-e8034609e4af" />
+
 
 Click the keyboard symbol in the macOS menu bar. If several keyboards are plugged in, use **Choose Keyboard**. Pick **Presets in Rotation** and a shuffle interval, then select **Start Shuffle**. Use **Apply a Preset Now** for an immediate change.
 
