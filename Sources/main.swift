@@ -68,6 +68,7 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var busy = false
     private var timer: Timer?
     private var checkingForUpdates = false
+    private var installingUpdate = false
     private var availableUpdate: AppUpdate?
     private var connection: KeyboardConnection?
     private var devices: [KeyboardDevice] = []
@@ -297,12 +298,16 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let login = add("Start at Login", #selector(toggleLogin), to: menu)
             login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         }
-        if let availableUpdate {
-            add("Update Available · \(availableUpdate.version)…", #selector(openUpdateRelease), to: menu)
+        if installingUpdate {
+            add("Downloading and Installing Update…", to: menu)
+        } else {
+            if let availableUpdate {
+                add("Update Available · \(availableUpdate.version)…", #selector(showAvailableUpdate), to: menu)
+            }
+            add(checkingForUpdates ? "Checking for Updates…" : "Check for Updates…",
+                #selector(checkForUpdatesFromMenu), to: menu, enabled: !checkingForUpdates && appVersion != nil)
         }
-        add(checkingForUpdates ? "Checking for Updates…" : "Check for Updates…",
-            #selector(checkForUpdatesFromMenu), to: menu, enabled: !checkingForUpdates && appVersion != nil)
-        let quit = add("Quit \(appName)", #selector(quitApp), to: menu)
+        let quit = add("Quit \(appName)", #selector(quitApp), to: menu, enabled: !installingUpdate)
         quit.keyEquivalent = "q"
     }
 
@@ -458,7 +463,7 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func checkForUpdates(showResult: Bool) {
-        guard !checkingForUpdates, let appVersion else { return }
+        guard !checkingForUpdates, !installingUpdate, let appVersion else { return }
         checkingForUpdates = true
         AppUpdate.check(installedVersion: appVersion) { [weak self] result in
             DispatchQueue.main.async {
@@ -476,10 +481,8 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let alert = NSAlert()
         switch result {
         case .success(let update?):
-            alert.messageText = "\(appName) \(update.version) Is Available"
-            alert.informativeText = "You're running version \(installedVersion). Open the GitHub release to download the macOS ZIP."
-            alert.addButton(withTitle: "View Release")
-            alert.addButton(withTitle: "Later")
+            showUpdate(update, installedVersion: installedVersion)
+            return
         case .success(nil):
             alert.messageText = "\(appName) Is Up to Date"
             alert.informativeText = "You're running version \(installedVersion)."
@@ -490,17 +493,79 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert.addButton(withTitle: "OK")
         }
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn, case .success(.some) = result {
-            openUpdateRelease()
+        alert.runModal()
+    }
+
+    @objc private func showAvailableUpdate() {
+        guard let availableUpdate, let appVersion else { return }
+        showUpdate(availableUpdate, installedVersion: appVersion)
+    }
+
+    private func showUpdate(_ update: AppUpdate, installedVersion: String) {
+        let alert = NSAlert()
+        alert.messageText = "\(appName) \(update.version) Is Available"
+        alert.informativeText = update.download == nil
+            ? "You're running version \(installedVersion). Open GitHub to download this release."
+            : "You're running version \(installedVersion). The app will restart after installing the update."
+        let notes = update.releaseNotes.isEmpty ? "No release notes were published." : update.releaseNotes
+        let scroll = NSTextView.scrollableTextView()
+        scroll.frame = NSRect(x: 0, y: 0, width: 350, height: 160)
+        scroll.borderType = .bezelBorder
+        if let text = scroll.documentView as? NSTextView {
+            text.isEditable = false
+            text.font = .systemFont(ofSize: NSFont.systemFontSize)
+            text.textContainerInset = NSSize(width: 8, height: 8)
+            text.setAccessibilityLabel("Release Notes")
+            text.string = notes
+        }
+        alert.accessoryView = scroll
+        alert.addButton(withTitle: update.download == nil ? "View Release" : "Download and Install")
+        let later = alert.addButton(withTitle: "Later")
+        later.keyEquivalent = "\u{1b}"
+        if update.download != nil {
+            alert.addButton(withTitle: "View Release")
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            if let download = update.download {
+                installUpdate(download, version: update.version, releaseURL: update.releaseURL)
+            } else {
+                NSWorkspace.shared.open(update.releaseURL)
+            }
+        } else if response == .alertThirdButtonReturn {
+            NSWorkspace.shared.open(update.releaseURL)
         }
     }
 
-    @objc private func openUpdateRelease() {
-        guard let availableUpdate else { return }
-        NSWorkspace.shared.open(availableUpdate.releaseURL)
+    private func installUpdate(_ download: AppUpdate.Download, version: String, releaseURL: URL) {
+        guard !installingUpdate else { return }
+        installingUpdate = true
+        UpdateInstaller.downloadAndInstall(download, version: version, installedApp: .main) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.installingUpdate = false
+                switch result {
+                case .success:
+                    NSApp.terminate(nil)
+                case .failure(let error):
+                    let alert = NSAlert()
+                    alert.messageText = "Couldn't Install the Update"
+                    alert.informativeText = error.localizedDescription
+                    alert.addButton(withTitle: "OK")
+                    alert.addButton(withTitle: "View Release")
+                    NSApp.activate(ignoringOtherApps: true)
+                    if alert.runModal() == .alertSecondButtonReturn {
+                        NSWorkspace.shared.open(releaseURL)
+                    }
+                }
+            }
+        }
     }
 
-    @objc private func quitApp() { NSApp.terminate(nil) }
+    @objc private func quitApp() {
+        if !installingUpdate { NSApp.terminate(nil) }
+    }
 }
 
 let app = NSApplication.shared

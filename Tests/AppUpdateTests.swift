@@ -3,13 +3,23 @@ import Foundation
 @main
 enum AppUpdateTests {
     static func main() throws {
-        let latest = release("v1.10.0", asset: "Keychron-Scheduler-1.10.0-macOS.zip")
+        let checksum = String(repeating: "ab", count: 32)
+        let latest = release("v1.10.0", asset: "Keychron-Scheduler-1.10.0-macOS.zip",
+                             body: "Improved update dialog.", digest: "sha256:\(checksum)")
         let update = try AppUpdate.availableUpdate(from: latest, installedVersion: "1.9.9")
         precondition(update?.version == "1.10.0", "Compare version components numerically")
         precondition(
             update?.releaseURL.absoluteString == "https://github.com/nathanringraham/Keychron-Scheduler/releases/tag/v1.10.0",
             "Open the exact release"
         )
+        precondition(update?.releaseNotes == "Improved update dialog.")
+        precondition(update?.download?.sha256 == checksum)
+        precondition(update?.download?.url.lastPathComponent == "Keychron-Scheduler-1.10.0-macOS.zip")
+        for digest in [nil, "sha256:abcd", "sha256:" + String(repeating: "x", count: 64)] {
+            let releaseWithoutChecksum = release("v1.10.0", asset: "Keychron-Scheduler-1.10.0-macOS.zip", digest: digest)
+            let manualUpdate = try AppUpdate.availableUpdate(from: releaseWithoutChecksum, installedVersion: "1.9.9")
+            precondition(manualUpdate?.version == "1.10.0" && manualUpdate?.download == nil)
+        }
         try expectIgnored(latest, installedVersion: "1.10.0")
         try expectIgnored(latest, installedVersion: "2.0.0")
         try expectIgnored(release("v2.0.0", draft: true), installedVersion: "1.0.1")
@@ -35,10 +45,12 @@ enum AppUpdateTests {
     }
 
     private static func release(_ tag: String, draft: Bool = false, prerelease: Bool = false,
-                                asset: String = "unused.zip", state: String = "uploaded") -> Data {
-        Data("""
+                                asset: String = "unused.zip", state: String = "uploaded",
+                                body: String = "", digest: String? = nil) -> Data {
+        let checksum = digest.map { "\"\($0)\"" } ?? "null"
+        return Data("""
             {"tag_name":"\(tag)","draft":\(draft),"prerelease":\(prerelease),
-             "assets":[{"name":"\(asset)","state":"\(state)"}]}
+             "body":"\(body)","assets":[{"name":"\(asset)","state":"\(state)","digest":\(checksum)}]}
             """.utf8)
     }
 }
