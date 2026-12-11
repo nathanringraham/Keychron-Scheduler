@@ -22,7 +22,7 @@
 
 ### macOS
 
-**[Download Keychron Scheduler 1.0.6 for macOS (ZIP)](https://github.com/nathanringraham/Keychron-Scheduler/releases/download/v1.0.6/Keychron-Scheduler-1.0.6-macOS.zip)**
+**[Download Keychron Scheduler 1.0.7 for macOS (ZIP)](https://github.com/nathanringraham/Keychron-Scheduler/releases/download/v1.0.7/Keychron-Scheduler-1.0.7-macOS.zip)**
 
 Requires **macOS 13 or later** on an Apple silicon or Intel Mac and a compatible Keychron connected by USB in **Cable** mode. Unzip the download, move **Keychron Scheduler.app** into **Applications**, and open it. The app is ad hoc signed and has no Apple notarization, so Gatekeeper may show a first-launch warning. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 
