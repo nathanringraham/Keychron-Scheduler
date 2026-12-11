@@ -20,9 +20,15 @@
 
 ## Install
 
-### macOS · Available from source
+### macOS
 
-Requires **macOS 13 or later**, **Xcode Command Line Tools**, and a compatible Keychron connected by USB in **Cable** mode. To install or update the app in `/Applications` and launch it, run `./install.sh` from this folder. The installer carries over preferences from an existing **K10 Lighting** installation.
+**[Download Keychron Scheduler 1.0.1 for macOS (ZIP)](https://github.com/nathanringraham/Keychron-Scheduler/releases/download/v1.0.1/Keychron-Scheduler-1.0.1-macOS.zip)**
+
+Requires **macOS 13 or later** on an Apple silicon or Intel Mac and a compatible Keychron connected by USB in **Cable** mode. Unzip the download, move **Keychron Scheduler.app** into **Applications**, and open it. The app is ad hoc signed and has no Apple notarization, so Gatekeeper may show a first-launch warning. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
+
+#### Build from source
+
+With the **Xcode Command Line Tools** installed, run `./install.sh` from this folder to install or update the app in `/Applications` and launch it. The installer carries over preferences from an existing **K10 Lighting** installation.
 
 To build and run the app directly from this folder:
 
@@ -30,8 +36,6 @@ To build and run the app directly from this folder:
 ./build.sh
 open "Keychron Scheduler.app"
 ```
-
-**Proposed GitHub download.** A future release could include a ZIP containing `Keychron Scheduler.app`. Download the ZIP from the repository’s **Releases** section, unzip it, move the app to **Applications**, and open it. [GitHub Releases documentation](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 
 ### Windows · Proposed port
 
