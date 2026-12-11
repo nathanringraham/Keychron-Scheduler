@@ -56,6 +56,7 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let usbQueue = DispatchQueue(label: "local.k10lighting.usb", qos: .utility)
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
+    private let loginLaunchAgent = LoginLaunchAgent(bundleURL: Bundle.main.bundleURL)
     private var enabled: Set<String> {
         get { Set(defaults.stringArray(forKey: presetsKey) ?? []).intersection(presets.map(\.id)) }
         set { defaults.set(newValue.sorted(), forKey: presetsKey) }
@@ -70,6 +71,11 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var checkingForUpdates = false
     private var installingUpdate = false
     private var availableUpdate: AppUpdate?
+    private let scheduledUpdateKey = "scheduledAppUpdate"
+    private var updateScheduled = false
+    private var updateWindow: UpdateProgressWindow?
+    private var updateDownload: URLSessionDownloadTask?
+    private var downloadedUpdate: UpdateInstaller.PreparedUpdate?
     private var connection: KeyboardConnection?
     private var devices: [KeyboardDevice] = []
     private var target: KeyboardDevice?
@@ -111,6 +117,17 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
         connection = monitor
         connectionChanged(monitor.devices)
 
+        if let data = defaults.data(forKey: scheduledUpdateKey) {
+            defaults.removeObject(forKey: scheduledUpdateKey)
+            if let update = try? PropertyListDecoder().decode(UpdateInstaller.PreparedUpdate.self, from: data) {
+                if update.installedVersion == appVersion {
+                    showUpdateWindow(version: update.version)
+                    installUpdate(update, releaseURL: nil)
+                } else {
+                    update.discard()
+                }
+            }
+        }
         checkForUpdates(showResult: false)
         let updateTimer = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { [weak self] _ in
             self?.checkForUpdates(showResult: false)
@@ -296,10 +313,12 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if #available(macOS 13.0, *) {
             let login = add("Start at Login", #selector(toggleLogin), to: menu)
-            login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            login.state = loginLaunchAgent.isEnabled || SMAppService.mainApp.status == .enabled ? .on : .off
         }
-        if installingUpdate {
-            add("Downloading and Installing Update…", to: menu)
+        if updateWindow != nil {
+            add("Show Update Window…", #selector(raiseUpdateWindow), to: menu)
+        } else if updateScheduled {
+            add("Update Scheduled for Next Launch", to: menu)
         } else {
             if let availableUpdate {
                 add("Update Available · \(availableUpdate.version)…", #selector(showAvailableUpdate), to: menu)
@@ -445,16 +464,29 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleLogin() {
         guard #available(macOS 13.0, *) else { return }
         let service = SMAppService.mainApp
+        let status = service.status
         do {
-            if service.status == .enabled {
+            if status == .enabled {
                 try service.unregister()
-            } else if service.status == .requiresApproval {
+                try loginLaunchAgent.disable()
+            } else if loginLaunchAgent.isEnabled {
+                try loginLaunchAgent.disable()
+            } else if status == .requiresApproval {
                 SMAppService.openSystemSettingsLoginItems()
             } else {
-                try service.register()
+                try loginLaunchAgent.enable()
             }
         } catch {
-            message = "Login item: \(error.localizedDescription)"
+            let alert = NSAlert()
+            alert.messageText = "Couldn't Change Start at Login"
+            alert.informativeText = error.localizedDescription
+            alert.addButton(withTitle: "Open Login Items")
+            let cancel = alert.addButton(withTitle: "Cancel")
+            cancel.keyEquivalent = "\u{1b}"
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn {
+                SMAppService.openSystemSettingsLoginItems()
+            }
         }
     }
 
@@ -463,7 +495,7 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func checkForUpdates(showResult: Bool) {
-        guard !checkingForUpdates, !installingUpdate, let appVersion else { return }
+        guard !checkingForUpdates, updateWindow == nil, !updateScheduled, let appVersion else { return }
         checkingForUpdates = true
         AppUpdate.check(installedVersion: appVersion) { [weak self] result in
             DispatchQueue.main.async {
@@ -472,7 +504,9 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if case .success(let update) = result {
                     self.availableUpdate = update
                 }
-                if showResult { self.showUpdateResult(result, installedVersion: appVersion) }
+                if showResult, self.updateWindow == nil, !self.updateScheduled {
+                    self.showUpdateResult(result, installedVersion: appVersion)
+                }
             }
         }
     }
@@ -506,7 +540,7 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.messageText = "\(appName) \(update.version) Is Available"
         alert.informativeText = update.download == nil
             ? "You're running version \(installedVersion). Open GitHub to download this release."
-            : "You're running version \(installedVersion). The app will restart after installing the update."
+            : "You're running version \(installedVersion). Choose when to install after the download finishes."
         let notes = update.releaseNotes.isEmpty ? "No release notes were published." : update.releaseNotes
         let scroll = NSTextView.scrollableTextView()
         scroll.frame = NSRect(x: 0, y: 0, width: 350, height: 160)
@@ -529,7 +563,8 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let response = alert.runModal()
         if response == .alertFirstButtonReturn {
             if let download = update.download {
-                installUpdate(download, version: update.version, releaseURL: update.releaseURL)
+                downloadUpdate(download, version: update.version, installedVersion: installedVersion,
+                               releaseURL: update.releaseURL)
             } else {
                 NSWorkspace.shared.open(update.releaseURL)
             }
@@ -538,29 +573,103 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func installUpdate(_ download: AppUpdate.Download, version: String, releaseURL: URL) {
+    @objc private func raiseUpdateWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        updateWindow?.showWindow(nil)
+    }
+
+    @discardableResult
+    private func showUpdateWindow(version: String) -> UpdateProgressWindow {
+        let window = UpdateProgressWindow(version: version)
+        updateWindow = window
+        raiseUpdateWindow()
+        return window
+    }
+
+    private func downloadUpdate(_ download: AppUpdate.Download, version: String, installedVersion: String, releaseURL: URL) {
+        guard updateWindow == nil, !updateScheduled else { return }
+        let window = showUpdateWindow(version: version)
+        window.onClose = { [weak self] in
+            self?.updateDownload?.cancel()
+            self?.downloadedUpdate?.discard()
+            self?.closeUpdateWindow()
+        }
+        updateDownload = UpdateInstaller.download(download, version: version, installedVersion: installedVersion,
+                                                  progress: { [weak window] fraction in
+            DispatchQueue.main.async { window?.showProgress(fraction) }
+        }, completion: { [weak self, weak window] result in
+            DispatchQueue.main.async {
+                guard let self, let window, self.updateWindow === window else {
+                    if case .success(let update) = result { update.discard() }
+                    return
+                }
+                self.updateDownload = nil
+                switch result {
+                case .success(let update):
+                    self.downloadedUpdate = update
+                    window.showReady()
+                    window.onInstall = { [weak self] in self?.installUpdate(update, releaseURL: releaseURL) }
+                    window.onDefer = { [weak self] in self?.scheduleUpdate(update, releaseURL: releaseURL) }
+                case .failure(let error):
+                    self.closeUpdateWindow()
+                    self.showUpdateError("Couldn't Download the Update", error: error, releaseURL: releaseURL)
+                }
+            }
+        })
+    }
+
+    private func scheduleUpdate(_ update: UpdateInstaller.PreparedUpdate, releaseURL: URL) {
+        do {
+            defaults.set(try PropertyListEncoder().encode(update), forKey: scheduledUpdateKey)
+            updateScheduled = true
+            closeUpdateWindow()
+        } catch {
+            showUpdateError("Couldn't Schedule the Update", error: error, releaseURL: releaseURL)
+        }
+    }
+
+    private func installUpdate(_ update: UpdateInstaller.PreparedUpdate, releaseURL: URL?) {
         guard !installingUpdate else { return }
         installingUpdate = true
-        UpdateInstaller.downloadAndInstall(download, version: version, installedApp: .main) { [weak self] result in
-            DispatchQueue.main.async {
+        updateWindow?.showInstalling()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try UpdateInstaller.install(update, installedApp: .main) }
+            DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.installingUpdate = false
+                self.closeUpdateWindow()
                 switch result {
                 case .success:
                     NSApp.terminate(nil)
                 case .failure(let error):
-                    let alert = NSAlert()
-                    alert.messageText = "Couldn't Install the Update"
-                    alert.informativeText = error.localizedDescription
-                    alert.addButton(withTitle: "OK")
-                    alert.addButton(withTitle: "View Release")
-                    NSApp.activate(ignoringOtherApps: true)
-                    if alert.runModal() == .alertSecondButtonReturn {
-                        NSWorkspace.shared.open(releaseURL)
-                    }
+                    self.showUpdateError("Couldn't Install the Update", error: error, releaseURL: releaseURL)
                 }
             }
         }
+    }
+
+    private func closeUpdateWindow() {
+        updateWindow?.window?.orderOut(nil)
+        updateWindow = nil
+        updateDownload = nil
+        downloadedUpdate = nil
+    }
+
+    private func showUpdateError(_ title: String, error: Error, releaseURL: URL?) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: "OK")
+        if releaseURL != nil { alert.addButton(withTitle: "View Release") }
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn, let releaseURL {
+            NSWorkspace.shared.open(releaseURL)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        updateDownload?.cancel()
+        downloadedUpdate?.discard()
     }
 
     @objc private func quitApp() {

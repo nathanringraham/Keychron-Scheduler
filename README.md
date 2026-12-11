@@ -22,11 +22,11 @@
 
 ### macOS
 
-**[Download Keychron Scheduler 1.0.5 for macOS (ZIP)](https://github.com/nathanringraham/Keychron-Scheduler/releases/download/v1.0.5/Keychron-Scheduler-1.0.5-macOS.zip)**
+**[Download Keychron Scheduler 1.0.6 for macOS (ZIP)](https://github.com/nathanringraham/Keychron-Scheduler/releases/download/v1.0.6/Keychron-Scheduler-1.0.6-macOS.zip)**
 
 Requires **macOS 13 or later** on an Apple silicon or Intel Mac and a compatible Keychron connected by USB in **Cable** mode. Unzip the download, move **Keychron Scheduler.app** into **Applications**, and open it. The app is ad hoc signed and has no Apple notarization, so Gatekeeper may show a first-launch warning. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 
-Keychron Scheduler checks for new releases at launch and daily while running. Choose **Check for Updates…** in the menu bar to check immediately. When an update is available, read its release notes and choose **Download and Install** to update and restart the app. The ZIP uses temporary storage and is cleaned up after the attempt. **View Release** opens GitHub for manual installation.
+Keychron Scheduler checks for new releases at launch and daily while running. Choose **Check for Updates…** in the menu bar to check immediately. Read the release notes and choose **Download and Install** to see the download progress. When the download finishes, choose **Relaunch and Install** or **Install Update on Next Launch**. The ZIP stays in temporary storage until installation and is cleaned up after the attempt. If macOS clears the temporary download first, check for updates again. **View Release** opens GitHub for manual installation.
 
 #### Build from source
 
@@ -54,6 +54,8 @@ Linux has no build or package yet. The proposed flow is to download the package 
 <img src="Resources/README-Menu-macOS.png" width="560" alt="macOS menu bar guide highlighting the keyboard icon and showing the Start Shuffle, Presets in Rotation, and Shuffle Every menu items">
 
 Click the keyboard symbol in the macOS menu bar. If several keyboards are plugged in, use **Choose Keyboard**. Pick **Presets in Rotation** and a shuffle interval, then select **Start Shuffle**. Use **Apply a Preset Now** for an immediate change.
+
+Toggle **Start at Login** in the menu to control whether Keychron Scheduler opens at your next login. macOS may show the app’s login agent in **System Settings → General → Login Items & Extensions**.
 
 ### Windows taskbar · Proposed
 

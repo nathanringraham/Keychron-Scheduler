@@ -3,6 +3,25 @@ import Darwin
 import Foundation
 
 enum UpdateInstaller {
+    struct PreparedUpdate: Codable {
+        let version: String
+        fileprivate let sha256: String
+        fileprivate let directoryName: String
+        let installedVersion: String
+
+        fileprivate var directory: URL? {
+            guard directoryName.hasPrefix(".keychron-update."),
+                  !directoryName.contains("/"), !directoryName.contains("\u{0}") else { return nil }
+            return FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+                .appendingPathComponent(directoryName, isDirectory: true)
+        }
+
+        func discard() {
+            guard let directory else { return }
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
+
     private enum InstallError: LocalizedError {
         case downloadFailed
         case checksumMismatch
@@ -11,6 +30,7 @@ enum UpdateInstaller {
         case extractionFailed
         case invalidSignature
         case installedAppChanged
+        case downloadMissing
 
         var errorDescription: String? {
             switch self {
@@ -21,35 +41,85 @@ enum UpdateInstaller {
             case .extractionFailed: return "The downloaded ZIP couldn't be opened."
             case .invalidSignature: return "macOS couldn't verify the downloaded app's signature."
             case .installedAppChanged: return "The installed app changed while the update was being prepared. Open it again to check for updates."
+            case .downloadMissing: return "The temporary download is no longer available. Check for updates to download it again."
             }
         }
     }
 
-    static func downloadAndInstall(_ download: AppUpdate.Download, version: String, installedApp: Bundle,
-                                   completion: @escaping (Result<Void, Error>) -> Void) {
-        let destination = installedApp.bundleURL.resolvingSymlinksInPath()
-        let installedVersion = installedApp.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    static func download(_ download: AppUpdate.Download, version: String, installedVersion: String,
+                         progress: @escaping (Double?) -> Void,
+                         completion: @escaping (Result<PreparedUpdate, Error>) -> Void) -> URLSessionDownloadTask {
         let request = URLRequest(url: download.url, timeoutInterval: 60)
-        let session = URLSession(configuration: .ephemeral)
-        session.downloadTask(with: request) { archive, response, error in
+        let delegate = DownloadDelegate(sha256: download.sha256, version: version, installedVersion: installedVersion,
+                                        progress: progress, completion: completion)
+        let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+        let task = session.downloadTask(with: request)
+        task.resume()
+        session.finishTasksAndInvalidate()
+        return task
+    }
+
+    private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+        let sha256: String
+        let version: String
+        let installedVersion: String
+        let progress: (Double?) -> Void
+        let completion: (Result<PreparedUpdate, Error>) -> Void
+        private var deliveredDownload = false
+
+        init(sha256: String, version: String, installedVersion: String, progress: @escaping (Double?) -> Void,
+             completion: @escaping (Result<PreparedUpdate, Error>) -> Void) {
+            self.sha256 = sha256
+            self.version = version
+            self.installedVersion = installedVersion
+            self.progress = progress
+            self.completion = completion
+        }
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                        totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+            progress(totalBytesExpectedToWrite > 0
+                ? min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)) : nil)
+        }
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+            deliveredDownload = true
             completion(Result {
-                // Remove the ZIP before completion can terminate the app for relaunch.
-                defer {
-                    if let archive { try? FileManager.default.removeItem(at: archive) }
-                }
-                if let error { throw error }
-                guard let archive, let response = response as? HTTPURLResponse, response.statusCode == 200,
+                let files = FileManager.default
+                defer { try? files.removeItem(at: location) }
+                guard let response = downloadTask.response as? HTTPURLResponse, response.statusCode == 200,
                       let url = response.url, url.scheme == "https",
                       let host = url.host, ["github.com", "release-assets.githubusercontent.com",
                                            "objects.githubusercontent.com"].contains(host) else {
                     throw InstallError.downloadFailed
                 }
-                try install(archive: archive, sha256: download.sha256, version: version, at: destination,
-                            installedVersion: installedVersion,
-                            relaunch: scheduleRelaunch)
+                guard try checksum(of: location) == sha256 else { throw InstallError.checksumMismatch }
+                let directory = try temporaryDirectory(in: files.temporaryDirectory.resolvingSymlinksInPath())
+                do {
+                    try files.moveItem(at: location, to: directory.appendingPathComponent("Update.zip"))
+                } catch {
+                    try? files.removeItem(at: directory)
+                    throw error
+                }
+                return PreparedUpdate(version: version, sha256: sha256, directoryName: directory.lastPathComponent,
+                                      installedVersion: installedVersion)
             })
-        }.resume()
-        session.finishTasksAndInvalidate()
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            if !deliveredDownload { completion(.failure(error ?? InstallError.downloadFailed)) }
+        }
+    }
+
+    static func install(_ update: PreparedUpdate, installedApp: Bundle,
+                        relaunch: (URL) throws -> Void = scheduleRelaunch) throws {
+        defer { update.discard() }
+        guard let directory = update.directory else { throw InstallError.downloadMissing }
+        let archive = directory.appendingPathComponent("Update.zip")
+        guard FileManager.default.fileExists(atPath: archive.path) else { throw InstallError.downloadMissing }
+        try install(archive: archive, sha256: update.sha256, version: update.version,
+                    at: installedApp.bundleURL.resolvingSymlinksInPath(), installedVersion: update.installedVersion,
+                    relaunch: relaunch)
     }
 
     static func install(archive: URL, sha256: String, version: String, at destination: URL,

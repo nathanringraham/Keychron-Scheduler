@@ -9,3 +9,6 @@ swiftc -module-cache-path "$work_dir/module-cache" \
 swiftc -module-cache-path "$work_dir/module-cache" \
     Sources/AppUpdate.swift Tests/AppUpdateTests.swift -o "$work_dir/update-tests"
 "$work_dir/update-tests"
+swiftc -module-cache-path "$work_dir/module-cache" \
+    Sources/LoginLaunchAgent.swift Tests/LoginLaunchAgentTests.swift -o "$work_dir/login-tests"
+"$work_dir/login-tests"
