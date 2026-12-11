@@ -58,6 +58,8 @@ Click the keyboard symbol in the macOS menu bar. If several keyboards are plugge
 
 Toggle **Start at Login** in the menu to control whether Keychron Scheduler opens at your next login. macOS may show the app’s login agent in **System Settings → General → Login Items & Extensions**.
 
+The keyboard menu bar icon will turn grey when the keyboard is not plugged in.
+
 ### Windows taskbar · Proposed
 
 <img src="Resources/README-Tray-Windows.png" width="560" alt="Proposed Windows taskbar guide highlighting the rainbow keyboard icon in the notification area beside the clock, with a settings menu above it">
