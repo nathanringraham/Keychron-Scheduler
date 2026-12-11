@@ -51,6 +51,7 @@ enum Brightness: String, CaseIterable {
 
 final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Keychron Scheduler"
+    private let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     private let defaults = UserDefaults.standard
     private let usbQueue = DispatchQueue(label: "local.k10lighting.usb", qos: .utility)
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -66,6 +67,8 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var sleeping = false
     private var busy = false
     private var timer: Timer?
+    private var checkingForUpdates = false
+    private var availableUpdate: AppUpdate?
     private var connection: KeyboardConnection?
     private var devices: [KeyboardDevice] = []
     private var target: KeyboardDevice?
@@ -106,6 +109,12 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let monitor = KeyboardConnection { [weak self] devices in self?.connectionChanged(devices) }
         connection = monitor
         connectionChanged(monitor.devices)
+
+        checkForUpdates(showResult: false)
+        let updateTimer = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { [weak self] _ in
+            self?.checkForUpdates(showResult: false)
+        }
+        updateTimer.tolerance = 5 * 60
     }
 
     private func connectionChanged(_ devices: [KeyboardDevice]) {
@@ -288,6 +297,11 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let login = add("Start at Login", #selector(toggleLogin), to: menu)
             login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         }
+        if let availableUpdate {
+            add("Update Available · \(availableUpdate.version)…", #selector(openUpdateRelease), to: menu)
+        }
+        add(checkingForUpdates ? "Checking for Updates…" : "Check for Updates…",
+            #selector(checkForUpdatesFromMenu), to: menu, enabled: !checkingForUpdates && appVersion != nil)
         let quit = add("Quit \(appName)", #selector(quitApp), to: menu)
         quit.keyEquivalent = "q"
     }
@@ -437,6 +451,53 @@ final class Shuffler: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } catch {
             message = "Login item: \(error.localizedDescription)"
         }
+    }
+
+    @objc private func checkForUpdatesFromMenu() {
+        checkForUpdates(showResult: true)
+    }
+
+    private func checkForUpdates(showResult: Bool) {
+        guard !checkingForUpdates, let appVersion else { return }
+        checkingForUpdates = true
+        AppUpdate.check(installedVersion: appVersion) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.checkingForUpdates = false
+                if case .success(let update) = result {
+                    self.availableUpdate = update
+                }
+                if showResult { self.showUpdateResult(result, installedVersion: appVersion) }
+            }
+        }
+    }
+
+    private func showUpdateResult(_ result: Result<AppUpdate?, Error>, installedVersion: String) {
+        let alert = NSAlert()
+        switch result {
+        case .success(let update?):
+            alert.messageText = "\(appName) \(update.version) Is Available"
+            alert.informativeText = "You're running version \(installedVersion). Open the GitHub release to download the macOS ZIP."
+            alert.addButton(withTitle: "View Release")
+            alert.addButton(withTitle: "Later")
+        case .success(nil):
+            alert.messageText = "\(appName) Is Up to Date"
+            alert.informativeText = "You're running version \(installedVersion)."
+            alert.addButton(withTitle: "OK")
+        case .failure(let error):
+            alert.messageText = "Couldn't Check for Updates"
+            alert.informativeText = error.localizedDescription
+            alert.addButton(withTitle: "OK")
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn, case .success(.some) = result {
+            openUpdateRelease()
+        }
+    }
+
+    @objc private func openUpdateRelease() {
+        guard let availableUpdate else { return }
+        NSWorkspace.shared.open(availableUpdate.releaseURL)
     }
 
     @objc private func quitApp() { NSApp.terminate(nil) }

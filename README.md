@@ -22,9 +22,11 @@
 
 ### macOS
 
-**[Download Keychron Scheduler 1.0.1 for macOS (ZIP)](https://github.com/nathanringraham/Keychron-Scheduler/releases/download/v1.0.1/Keychron-Scheduler-1.0.1-macOS.zip)**
+**[Download Keychron Scheduler 1.0.2 for macOS (ZIP)](https://github.com/nathanringraham/Keychron-Scheduler/releases/download/v1.0.2/Keychron-Scheduler-1.0.2-macOS.zip)**
 
 Requires **macOS 13 or later** on an Apple silicon or Intel Mac and a compatible Keychron connected by USB in **Cable** mode. Unzip the download, move **Keychron Scheduler.app** into **Applications**, and open it. The app is ad hoc signed and has no Apple notarization, so Gatekeeper may show a first-launch warning. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
+
+Keychron Scheduler checks for new releases at launch and daily while running. Choose **Check for Updates…** in the menu bar to check immediately. When **Update Available** appears, open the release, download the macOS ZIP, quit the app, and replace the copy in **Applications**.
 
 #### Build from source
 
@@ -81,6 +83,8 @@ If the app reports a communication error, connect the keyboard directly by USB a
 
 ## Development
 
-Run the simulated firmware tests with `./Tests/run.sh`. The build creates an ad hoc-signed app for the current Mac’s architecture.
+Run the simulated firmware and update-check tests with `./Tests/run.sh`. The build creates an ad hoc-signed app for the current Mac’s architecture.
+
+To make an update available to clients, increase `CFBundleShortVersionString` in `Info.plist`, build the app, and publish a stable GitHub release marked **Latest**. Use the same version in the tag and ZIP filename, for example `v1.0.3` and `Keychron-Scheduler-1.0.3-macOS.zip`. Attach the ZIP before publishing.
 
 Firmware references are available in [Keychron QMK](https://github.com/Keychron/qmk_firmware/blob/2025q3/quantum/via.c), [Keychron ZMK](https://github.com/Keychron/zmk/blob/rtl8762g/app/src/launcher/launcher.c), and [legacy QMK VIA](https://github.com/qmk/qmk_firmware/blob/0.18.17/quantum/via.c).

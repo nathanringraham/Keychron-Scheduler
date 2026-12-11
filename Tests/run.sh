@@ -6,3 +6,6 @@ trap 'rm -rf "$work_dir"' EXIT
 swiftc -module-cache-path "$work_dir/module-cache" \
     Sources/VIALighting.swift Tests/VIALightingTests.swift -o "$work_dir/via-tests"
 "$work_dir/via-tests"
+swiftc -module-cache-path "$work_dir/module-cache" \
+    Sources/AppUpdate.swift Tests/AppUpdateTests.swift -o "$work_dir/update-tests"
+"$work_dir/update-tests"

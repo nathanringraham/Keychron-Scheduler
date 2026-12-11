@@ -13,6 +13,7 @@ cp Resources/AppIcon.icns "$staging/$bundle/Contents/Resources/"
 cp Info.plist "$staging/$bundle/Contents/"
 arch=$(uname -m)
 swiftc -O -target "$arch-apple-macos13.0" -module-cache-path "$staging/module-cache" \
-    Sources/Keyboard.swift Sources/VIALighting.swift Sources/main.swift -o "$staging/$bundle/Contents/MacOS/$executable"
+    Sources/Keyboard.swift Sources/VIALighting.swift Sources/AppUpdate.swift Sources/main.swift \
+    -o "$staging/$bundle/Contents/MacOS/$executable"
 codesign --force --sign - "$staging/$bundle"
 ditto "$staging/$bundle" "$output"
