@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work_dir=$(mktemp -d)
+trap 'rm -rf "$work_dir"' EXIT
+swiftc -module-cache-path "$work_dir/module-cache" \
+    Sources/VIALighting.swift Tests/VIALightingTests.swift -o "$work_dir/via-tests"
+"$work_dir/via-tests"
