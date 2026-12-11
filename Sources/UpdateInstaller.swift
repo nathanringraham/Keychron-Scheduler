@@ -33,6 +33,10 @@ enum UpdateInstaller {
         let session = URLSession(configuration: .ephemeral)
         session.downloadTask(with: request) { archive, response, error in
             completion(Result {
+                // Remove the ZIP before completion can terminate the app for relaunch.
+                defer {
+                    if let archive { try? FileManager.default.removeItem(at: archive) }
+                }
                 if let error { throw error }
                 guard let archive, let response = response as? HTTPURLResponse, response.statusCode == 200,
                       let url = response.url, url.scheme == "https",
@@ -40,7 +44,6 @@ enum UpdateInstaller {
                                            "objects.githubusercontent.com"].contains(host) else {
                     throw InstallError.downloadFailed
                 }
-                // URLSession owns the ZIP in its temporary directory until this callback returns.
                 try install(archive: archive, sha256: download.sha256, version: version, at: destination,
                             installedVersion: installedVersion,
                             relaunch: scheduleRelaunch)
